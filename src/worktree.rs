@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -812,6 +812,7 @@ fn base_branch(common_dir: &Path) -> Option<&'static str> {
                 "--quiet",
                 &format!("refs/heads/{branch}"),
             ])
+            .stderr(Stdio::null())
             .status()
             .is_ok_and(|status| status.success())
     })
@@ -1235,6 +1236,7 @@ pub fn prune(folder: &Path, options: PruneOptions) -> Result<PruneOutcome> {
         .map(|(common_dir, _)| common_dir);
     let force = if options.force > 0 { 2 } else { 0 };
     let mut herdr_repo_removed = false;
+    let mut failed = 0;
     let total = plan.candidates.len();
     for (index, candidate) in plan.candidates.iter().enumerate() {
         progress.show(&format!(
@@ -1250,10 +1252,18 @@ pub fn prune(folder: &Path, options: PruneOptions) -> Result<PruneOutcome> {
         } else {
             None
         };
-        if let (Some(active_herdr), Some(workspace_id)) = (herdr.as_ref(), workspace_id) {
-            active_herdr.remove(&candidate.primary_root, workspace_id, force)?;
-        } else {
-            remove_worktree(candidate, force)?;
+        let removed =
+            if let (Some(active_herdr), Some(workspace_id)) = (herdr.as_ref(), workspace_id) {
+                active_herdr.remove(&candidate.primary_root, workspace_id, force)
+            } else {
+                remove_worktree(candidate, force)
+            };
+        if let Err(error) = removed {
+            // One failure should not strand the remaining candidates.
+            progress.clear();
+            eprintln!("error: {error:#}");
+            failed += 1;
+            continue;
         }
         herdr_repo_removed |= belongs_to_caller;
         outcome.removed.push(candidate.path.clone());
@@ -1272,6 +1282,9 @@ pub fn prune(folder: &Path, options: PruneOptions) -> Result<PruneOutcome> {
     }
     if !outcome.removed.is_empty() {
         nix::start();
+    }
+    if failed > 0 {
+        bail!("could not remove {failed} of {total} worktrees");
     }
     Ok(outcome)
 }

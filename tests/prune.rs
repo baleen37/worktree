@@ -652,3 +652,64 @@ fn new_nested_worktree_during_confirmation_preserves_parent_and_child() {
     assert!(nested.exists());
     assert!(branch_exists(&repo.primary, "feature/new-child"));
 }
+
+#[test]
+fn main_branch_pointing_at_a_missing_object_does_not_leak_git_errors() {
+    let repo = Repo::new();
+    let broken = repo.root.join("broken");
+    git(
+        &repo.root,
+        &["init", "-b", "main", broken.to_str().unwrap()],
+    );
+    std::fs::write(
+        broken.join(".git/refs/heads/main"),
+        "49a4e49446367ca26ea0e4d5baf5a01854d862e5\n",
+    )
+    .unwrap();
+
+    let output = repo.run(&["prune"]);
+
+    assert_success(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("bad ref"), "{stderr}");
+}
+
+#[test]
+fn removal_failure_reports_the_error_and_removes_the_rest() {
+    let repo = Repo::new();
+    let failing = repo.add_candidate("feature/a-failing");
+    let other = repo.add_candidate("feature/b-other");
+    let real_git = ProcessCommand::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    assert!(real_git.status.success());
+    let fake_dir = repo.root.join("fake-bin");
+    std::fs::create_dir(&fake_dir).unwrap();
+    let fake_git = fake_dir.join("git");
+    std::fs::write(
+        &fake_git,
+        "#!/bin/sh\ncase \"$*\" in *'worktree remove'*a-failing*) echo injected-failure >&2; exit 128;; esac\nexec \"$WT_REAL_GIT\" \"$@\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&fake_git, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let output = repo
+        .wt
+        .command()
+        .current_dir(&repo.root)
+        .args(["prune", "--all", "--yes"])
+        .env("PATH", repo.wt.path_with(&fake_dir))
+        .env(
+            "WT_REAL_GIT",
+            String::from_utf8(real_git.stdout).unwrap().trim(),
+        )
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("injected-failure"));
+    assert!(failing.exists());
+    assert!(!other.exists());
+}
