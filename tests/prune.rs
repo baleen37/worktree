@@ -713,3 +713,43 @@ fn removal_failure_reports_the_error_and_removes_the_rest() {
     assert!(failing.exists());
     assert!(!other.exists());
 }
+
+#[test]
+fn failed_nested_removal_keeps_the_parent() {
+    let repo = Repo::new();
+    let outer = repo.add_candidate("feature/outer");
+    let nested = outer.join(".worktrees/nested-failing");
+    repo.worktree("feature/nested", &nested);
+    let real_git = ProcessCommand::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    assert!(real_git.status.success());
+    let fake_dir = repo.root.join("fake-bin");
+    std::fs::create_dir(&fake_dir).unwrap();
+    let fake_git = fake_dir.join("git");
+    std::fs::write(
+        &fake_git,
+        "#!/bin/sh\ncase \"$*\" in *'worktree remove'*nested-failing*) echo injected-failure >&2; exit 128;; esac\nexec \"$WT_REAL_GIT\" \"$@\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&fake_git, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let output = repo
+        .wt
+        .command()
+        .current_dir(&repo.root)
+        .args(["prune", "-fy"])
+        .env("PATH", repo.wt.path_with(&fake_dir))
+        .env(
+            "WT_REAL_GIT",
+            String::from_utf8(real_git.stdout).unwrap().trim(),
+        )
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(nested.exists());
+    assert!(outer.exists());
+}

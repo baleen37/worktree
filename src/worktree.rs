@@ -1236,7 +1236,7 @@ pub fn prune(folder: &Path, options: PruneOptions) -> Result<PruneOutcome> {
         .map(|(common_dir, _)| common_dir);
     let force = if options.force > 0 { 2 } else { 0 };
     let mut herdr_repo_removed = false;
-    let mut failed = 0;
+    let mut failed = Vec::<PathBuf>::new();
     let total = plan.candidates.len();
     for (index, candidate) in plan.candidates.iter().enumerate() {
         progress.show(&format!(
@@ -1244,6 +1244,17 @@ pub fn prune(folder: &Path, options: PruneOptions) -> Result<PruneOutcome> {
             index + 1,
             relative_display(&candidate.path, &plan.root)
         ));
+        // Children go first; removing a parent would delete a child that failed.
+        if let Some(child) = failed.iter().find(|path| path.starts_with(&candidate.path)) {
+            progress.clear();
+            eprintln!(
+                "error: kept {} because {} could not be removed",
+                candidate.path.display(),
+                child.display()
+            );
+            failed.push(candidate.path.clone());
+            continue;
+        }
         let belongs_to_caller = caller_common_dir == Some(&candidate.common_dir);
         let workspace_id = if belongs_to_caller {
             herdr
@@ -1262,7 +1273,7 @@ pub fn prune(folder: &Path, options: PruneOptions) -> Result<PruneOutcome> {
             // One failure should not strand the remaining candidates.
             progress.clear();
             eprintln!("error: {error:#}");
-            failed += 1;
+            failed.push(candidate.path.clone());
             continue;
         }
         herdr_repo_removed |= belongs_to_caller;
@@ -1275,17 +1286,24 @@ pub fn prune(folder: &Path, options: PruneOptions) -> Result<PruneOutcome> {
         "worktrees"
     };
     println!("removed {} {noun}", outcome.removed.len());
-    if herdr_repo_removed && let Some(active_herdr) = herdr.as_ref() {
-        let repository = herdr_repo.context("Herdr repository disappeared during prune")?;
-        let caller_path = caller_path.context("Herdr caller worktree is unavailable")?;
-        active_herdr.open(&repository.primary_root, &caller_path)?;
-    }
+    let reopened = match herdr.as_ref() {
+        Some(active_herdr) if herdr_repo_removed => (|| {
+            let repository = herdr_repo.context("Herdr repository disappeared during prune")?;
+            let caller_path = caller_path.context("Herdr caller worktree is unavailable")?;
+            active_herdr.open(&repository.primary_root, &caller_path)
+        })(),
+        _ => Ok(()),
+    };
     if !outcome.removed.is_empty() {
         nix::start();
     }
-    if failed > 0 {
-        bail!("could not remove {failed} of {total} worktrees");
+    if !failed.is_empty() {
+        if let Err(error) = reopened {
+            eprintln!("error: {error:#}");
+        }
+        bail!("could not remove {} of {total} worktrees", failed.len());
     }
+    reopened?;
     Ok(outcome)
 }
 
