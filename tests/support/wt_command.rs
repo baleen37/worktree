@@ -31,7 +31,8 @@ impl TestWt {
         command
             .env("PATH", &self.path)
             .env_remove("HERDR_ENV")
-            .env_remove("HERDR_WORKSPACE_ID");
+            .env_remove("HERDR_WORKSPACE_ID")
+            .env_remove("WT_WORKTREES_DIR");
         command
     }
 
@@ -40,7 +41,8 @@ impl TestWt {
         command
             .env("PATH", &self.path)
             .env_remove("HERDR_ENV")
-            .env_remove("HERDR_WORKSPACE_ID");
+            .env_remove("HERDR_WORKSPACE_ID")
+            .env_remove("WT_WORKTREES_DIR");
         command
     }
 

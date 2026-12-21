@@ -18,7 +18,7 @@ wt
 wt list
 ```
 
-`wt` with no arguments opens a picker for existing worktrees. `wt switch -c` fetches `origin` and creates the branch from `origin/main` or `origin/master` under `.worktrees/` (slashes in the branch name become dashes in the directory name), leaving the local `main` or `master` worktree untouched. To remove the clean feature worktree later, run `wt remove` inside it, or pass a branch name or path from anywhere in the repository; an unmerged branch is kept, while a merged branch is deleted. The primary and `main`/`master` worktrees cannot be removed.
+`wt` with no arguments opens a picker for existing worktrees. `wt switch -c` fetches `origin` and creates the branch from `origin/main` or `origin/master` under `.worktrees/` (slashes in the branch name become dashes in the directory name; set `WT_WORKTREES_DIR` to an absolute path to use `$WT_WORKTREES_DIR/<repo>/<branch>` instead, the layout of the Herdr app's `worktrees.directory`), leaving the local `main` or `master` worktree untouched. To remove the clean feature worktree later, run `wt remove` inside it, or pass a branch name or path from anywhere in the repository; an unmerged branch is kept, while a merged branch is deleted. The primary and `main`/`master` worktrees cannot be removed.
 
 Shell integration lets `wt switch` and `wt remove` change the calling shell's directory. Without it, `wt switch` prints the selected path. `wt config shell install` adds startup blocks for zsh, bash, and fish.
 

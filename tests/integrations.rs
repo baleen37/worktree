@@ -141,6 +141,7 @@ if [ "$WT_NIX_FAIL" = 1 ]; then exit 42; fi
             .env("WT_PRIMARY", cwd)
             .env("WT_HERDR_LIST", "[]")
             .env_remove("WT_SHELL_PATH_FILE")
+            .env_remove("WT_WORKTREES_DIR")
             .env_remove("WT_HERDR_LIST_DELAY")
             .env_remove("WT_NIX_DELAY")
             .env_remove("HERDR_ENV")

@@ -1570,10 +1570,7 @@ fn switch_resolved(
         return Ok(entry.path);
     }
 
-    let target = repo
-        .primary_root
-        .join(".worktrees")
-        .join(branch.replace('/', "-"));
+    let target = worktree_target(repo, branch)?;
     if target.exists() {
         bail!("worktree path already exists: {}", target.display());
     }
@@ -1615,6 +1612,30 @@ fn switch_resolved(
         write_path(shell_path_file, &target)?;
     }
     Ok(target)
+}
+
+/// Where a new worktree for `branch` goes: `<primary>/.worktrees/<branch>`, or
+/// `$WT_WORKTREES_DIR/<repo>/<branch>` when that is set, the layout of Herdr's
+/// `worktrees.directory`. Slashes in the branch become dashes.
+fn worktree_target(repo: &RepoContext, branch: &str) -> Result<PathBuf> {
+    let leaf = branch.replace('/', "-");
+    match std::env::var_os("WT_WORKTREES_DIR").filter(|dir| !dir.is_empty()) {
+        None => Ok(repo.primary_root.join(".worktrees").join(leaf)),
+        Some(dir) => {
+            let dir = PathBuf::from(dir);
+            if !dir.is_absolute() {
+                bail!(
+                    "WT_WORKTREES_DIR must be an absolute path: {}",
+                    dir.display()
+                );
+            }
+            let name = repo
+                .primary_root
+                .file_name()
+                .context("the primary worktree has no folder name")?;
+            Ok(dir.join(name).join(leaf))
+        }
+    }
 }
 
 /// Switches to an existing local or cached origin branch, or creates it from the origin base.
@@ -1667,10 +1688,7 @@ fn create_fetched_branch(
     {
         bail!("local branch already exists: {name}");
     }
-    let target = repo
-        .primary_root
-        .join(".worktrees")
-        .join(name.replace('/', "-"));
+    let target = worktree_target(repo, name)?;
     if target.exists() {
         bail!("worktree path already exists: {}", target.display());
     }
@@ -1776,11 +1794,7 @@ fn choose_random_name(repo: &RepoContext, generate: &mut impl FnMut() -> String)
             &["show-ref", "--verify", "--quiet", &branch_ref],
         )
         .is_ok();
-        let path_exists = repo
-            .primary_root
-            .join(".worktrees")
-            .join(name.replace('/', "-"))
-            .exists();
+        let path_exists = worktree_target(repo, &name)?.exists();
         if !branch_exists && !path_exists {
             return Ok(name);
         }
