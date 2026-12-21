@@ -140,6 +140,45 @@ fn creates_explicit_branch_from_origin_base() {
 }
 
 #[test]
+fn worktrees_dir_puts_the_checkout_under_the_repo_name() {
+    let repo = Repo::new("main");
+    let dir = repo.primary.parent().unwrap().join("worktrees");
+    let target = dir.join("primary repo/feature-new");
+
+    repo.wt
+        .command()
+        .current_dir(&repo.linked)
+        .args(["switch", "-c", "feature/new"])
+        .env("WT_WORKTREES_DIR", &dir)
+        .env_remove("WT_SHELL_PATH_FILE")
+        .assert()
+        .success()
+        .stdout(format!("{}\n", target.display()));
+
+    assert_eq!(
+        git_text(&target, &["branch", "--show-current"]),
+        "feature/new"
+    );
+    assert!(!repo.primary.join(".worktrees").exists());
+}
+
+#[test]
+fn relative_worktrees_dir_is_refused() {
+    let repo = Repo::new("main");
+
+    repo.wt
+        .command()
+        .current_dir(&repo.linked)
+        .args(["switch", "-c", "feature/new"])
+        .env("WT_WORKTREES_DIR", "worktrees")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "WT_WORKTREES_DIR must be an absolute path",
+        ));
+}
+
+#[test]
 fn local_base_commits_and_changes_are_left_untouched() {
     let repo = Repo::new("main");
     std::fs::write(repo.primary.join("local.txt"), "local\n").unwrap();
